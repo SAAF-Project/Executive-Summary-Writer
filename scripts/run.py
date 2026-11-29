@@ -52,7 +52,14 @@ def publish(out_file: Path, body: bytes, gate: Gate, approval: Approval) -> None
         os.link(staged, out_file)
     finally:
         if staged is not None:
-            staged.unlink(missing_ok=True)
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                print(f"[!] Could not remove private staging file {staged}.", file=sys.stderr)
+
+
+def has_review_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -64,6 +71,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     out_file = args.output or args.findings_file.with_name(args.findings_file.stem + "_summary.md")
 
     try:
+        if not has_review_terminal():
+            raise ValueError("Use an interactive terminal for both review input and preview output.")
         findings = load_findings(args.findings_file)
         if os.path.lexists(out_file):
             raise FileExistsError(f"Choose a new output path. This path already exists: {out_file}")
@@ -74,8 +83,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             if findings != load_findings(sample):
                 raise ValueError("Use the checked-in synthetic sample for --demo.")
 
-        if not sys.stdin.isatty():
-            raise ValueError("Use an interactive terminal to review and publish the draft.")
         gate = Gate(getpass.getuser())
         root_cause = input(QUESTION).strip()
         if not root_cause:

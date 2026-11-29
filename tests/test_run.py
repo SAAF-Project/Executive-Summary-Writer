@@ -5,7 +5,10 @@ import hashlib
 import hmac
 import json
 import os
+import pty
 import re
+import select
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,7 +58,7 @@ def cli(monkeypatch):
         return SUMMARY
 
     monkeypatch.setenv("FOUR_EYES_KEY", KEY)
-    monkeypatch.setattr(run.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(run, "has_review_terminal", lambda: True)
     monkeypatch.setattr(run.getpass, "getuser", lambda: "local-reviewer")
     monkeypatch.setattr(run, "write_summary", fake_write)
     return calls
@@ -170,10 +173,69 @@ def test_blank_root_cause_stops_before_drafting(source, cli, monkeypatch):
     assert cli == []
 
 
-def test_noninteractive_input_stops_before_drafting(source, cli, monkeypatch):
-    monkeypatch.setattr(run.sys.stdin, "isatty", lambda: False)
+@pytest.mark.parametrize("stream", ["stdin", "stdout"])
+def test_noninteractive_stream_stops_before_review(source, monkeypatch, stream):
+    def unexpected(*args):
+        pytest.fail("Review must stop before creating the gate, prompting or drafting")
+
+    monkeypatch.setattr(run.sys.stdin, "isatty", lambda: stream != "stdin")
+    monkeypatch.setattr(run.sys.stdout, "isatty", lambda: stream != "stdout")
+    monkeypatch.setattr(run, "Gate", unexpected)
+    monkeypatch.setattr(run, "write_summary", unexpected)
+    monkeypatch.setattr("builtins.input", unexpected)
     assert run.main([str(source)]) == 1
-    assert cli == []
+
+
+def demo_command(out_file):
+    runner = Path(run.__file__).resolve()
+    sample = runner.parents[1] / "samples" / "synthetic-audit-report.md"
+    return [sys.executable, str(runner), str(sample), "--demo", "--output", str(out_file)]
+
+
+@pytest.mark.parametrize("redirected_output", ["pipe", "file"])
+def test_terminal_input_with_redirected_output_stops_before_preview(tmp_path, redirected_output):
+    out_file = tmp_path / "signed.md"
+    capture = tmp_path / "stdout.log"
+    master, slave = pty.openpty()
+    try:
+        os.write(master, b"SKIP\nREJECT\n")
+        with capture.open("wb") as handle:
+            result = subprocess.run(
+                demo_command(out_file),
+                stdin=slave,
+                stdout=subprocess.PIPE if redirected_output == "pipe" else handle,
+                stderr=subprocess.PIPE,
+                env={"PATH": os.defpath, "FOUR_EYES_KEY": KEY},
+                timeout=10,
+            )
+    finally:
+        os.close(slave)
+        os.close(master)
+    assert result.returncode == 1
+    assert b"interactive terminal" in result.stderr
+    assert (result.stdout if redirected_output == "pipe" else capture.read_bytes()) == b""
+    assert not out_file.exists()
+
+
+def test_redirected_input_with_terminal_output_stops_before_preview(tmp_path):
+    out_file = tmp_path / "signed.md"
+    master, slave = pty.openpty()
+    try:
+        result = subprocess.run(
+            demo_command(out_file),
+            input=b"SKIP\nREJECT\n",
+            stdout=slave,
+            stderr=subprocess.PIPE,
+            env={"PATH": os.defpath, "FOUR_EYES_KEY": KEY},
+            timeout=10,
+        )
+        assert not select.select([master], [], [], 0)[0]
+    finally:
+        os.close(slave)
+        os.close(master)
+    assert result.returncode == 1
+    assert b"interactive terminal" in result.stderr
+    assert not out_file.exists()
 
 
 def test_missing_key_stops_before_drafting(source, cli, monkeypatch):
@@ -242,6 +304,43 @@ def test_failed_staging_does_not_publish_partial_file(source, cli, monkeypatch):
     review(monkeypatch)
     assert run.main([str(source)]) == 1
     assert set(source.parent.iterdir()) == {source}
+
+
+@pytest.mark.parametrize("link_fails", [False, True])
+def test_staging_cleanup_failure_preserves_publication_status(
+    source, cli, monkeypatch, capsys, link_fails
+):
+    out_file = source.with_name("findings_summary.md")
+    real_unlink = Path.unlink
+
+    def fail_stage_cleanup(path, *, missing_ok=False):
+        if path.name.startswith(".saaf-summary-"):
+            raise OSError("test staging cleanup failure")
+        real_unlink(path, missing_ok=missing_ok)
+
+    def fail_link(*args):
+        raise OSError("test publication failure")
+
+    monkeypatch.setattr(Path, "unlink", fail_stage_cleanup)
+    if link_fails:
+        monkeypatch.setattr(run.os, "link", fail_link)
+    review(monkeypatch)
+    assert run.main([str(source)]) == int(link_fails)
+    captured = capsys.readouterr()
+    staged, = source.parent.glob(".saaf-summary-*")
+    assert f"Could not remove private staging file {staged}" in captured.err
+    assert source.read_text(encoding="utf-8") == FINDINGS
+    if link_fails:
+        assert not out_file.exists()
+        assert "test publication failure" in captured.err
+        assert "Signed draft saved" not in captured.out
+    else:
+        assert out_file.samefile(staged)
+        body, encoded = out_file.read_bytes().split(run.RECEIPT_PREFIX)
+        receipt = json.loads(base64.b64decode(encoded.removesuffix(b" -->\n")))
+        assert receipt["artefact_sha256"] == hashlib.sha256(body).hexdigest()
+        assert f"Signed draft saved to {out_file}" in captured.out
+    real_unlink(staged)
 
 
 def test_demo_uses_synthetic_sample_and_no_provider(source, cli, monkeypatch):

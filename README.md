@@ -22,9 +22,9 @@ of the exact text. The [original project plan][plan] describes the wider design.
 
 ## Install and run
 
-Use Python 3.11 or newer and an interactive terminal on a local filesystem
-that supports hard links. Create a virtual environment and install the pinned
-dependencies:
+Use Python 3.11 or newer, an interactive terminal for both review input and
+preview output, and a local filesystem that supports hard links. Create a
+virtual environment and install the pinned dependencies:
 
 ```sh
 python3 -m venv .venv
