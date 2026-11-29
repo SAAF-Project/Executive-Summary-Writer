@@ -10,6 +10,10 @@ venv/
 .idea/
 .vscode/
 
+# Local staging files
+.saaf-summary-*
+*_summary.md
+
 # Generated summaries and local audit material — never commit real audit evidence
 output/
 data/
@@ -36,6 +40,3 @@ README copy.md
 /frontend/
 /samples/*.pptx
 scripts/*_agent.py
-/scripts/four_eyes/
-/tests/*
-!/tests/test_run.py
