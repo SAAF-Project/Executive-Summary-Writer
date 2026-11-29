@@ -164,6 +164,12 @@ def test_eof_during_review_leaves_no_output(source, cli, monkeypatch):
     assert set(source.parent.iterdir()) == {source}
 
 
+def test_blank_root_cause_stops_before_drafting(source, cli, monkeypatch):
+    review(monkeypatch, root="  ")
+    assert run.main([str(source)]) == 1
+    assert cli == []
+
+
 def test_noninteractive_input_stops_before_drafting(source, cli, monkeypatch):
     monkeypatch.setattr(run.sys.stdin, "isatty", lambda: False)
     assert run.main([str(source)]) == 1

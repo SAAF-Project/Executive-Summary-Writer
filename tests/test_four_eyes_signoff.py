@@ -52,6 +52,19 @@ def test_missing_and_forged_approvals_are_rejected():
         gate.require(DRAFT, replace(sign(gate), approver="another reviewer"))
 
 
+@pytest.mark.parametrize("reply", ["yes", "approve all", "APPROVE", " "])
+def test_generic_confirmation_is_rejected(reply):
+    gate = Gate("reviewer", key=KEY)
+    with pytest.raises(FourEyesError, match="declined"):
+        gate.approve(DRAFT, reply)
+
+
+def test_malformed_signature_is_rejected():
+    gate = Gate("reviewer", key=KEY)
+    with pytest.raises(FourEyesError, match="does not match"):
+        gate.require(DRAFT, replace(sign(gate), signature="é"))
+
+
 def test_old_run_approval_and_phrase_do_not_apply():
     first_run = Gate("reviewer", key=KEY)
     new_run = Gate("reviewer", key=KEY)

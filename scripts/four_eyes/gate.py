@@ -73,15 +73,27 @@ class Gate:
         """Consume an approval. Declined and interrupted runs need a fresh review."""
         if self._closed or approval is None:
             raise FourEyesError("This run has no active approval.")
-        fields = {name: getattr(approval, name) for name in SIGNED_FIELDS}
-        valid_signature = hmac.compare_digest(self._sign(fields), approval.signature)
-        if not valid_signature or approval.nonce != self._nonce or approval.step != STEP:
+        if (
+            not isinstance(approval, Approval)
+            or approval.step != STEP
+            or approval.nonce != self._nonce
+            or approval.approver != self._approver
+            or not isinstance(approval.signature, str)
+            or not approval.signature.isascii()
+        ):
             raise FourEyesError("Approval does not match this run.")
         if approval.artefact_sha256 != hashlib.sha256(artefact).hexdigest():
             raise FourEyesError("Draft content changed after approval.")
         now = self._clock()
-        if not math.isfinite(now) or not 0 <= now - approval.approved_at <= 8 * 3600:
+        if (
+            not isinstance(approval.approved_at, (int, float))
+            or not math.isfinite(now)
+            or not 0 <= now - approval.approved_at <= 8 * 3600
+        ):
             raise FourEyesError("Approval expired or its timestamp is invalid.")
+        fields = {name: getattr(approval, name) for name in SIGNED_FIELDS}
+        if not hmac.compare_digest(self._sign(fields), approval.signature):
+            raise FourEyesError("Approval does not match this run.")
         self._closed = True
 
     def _sign(self, fields: dict) -> str:

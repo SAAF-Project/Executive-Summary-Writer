@@ -1,63 +1,122 @@
 # Executive Summary Writer
 
-An assistant that helps an internal audit manager turn a finished audit report
-into a short summary for an Executive Board.
+## What it does
 
-## What it is for
+The Executive Summary Writer helps an internal audit manager turn completed
+findings into a short draft for an Executive Board. It asks for the manager's
+view on the root cause, drafts one or two paragraphs, then pauses for a review
+of the exact text. The [original project plan][plan] describes the wider design.
 
-Board members want a brief, business-level message: what is going on, why it
-matters, and what is being done about it. An audit report is written the other
-way round, as a list of detailed findings. Bridging the two is manual work that
-depends on the judgement of the audit manager.
+## Input and output
 
-The Executive Summary Writer supports that work. It reads the audit report,
-talks the main points through with the audit manager, and then drafts the
-summary and completes the summary page of the report.
+- Input is a non-empty UTF-8 findings file in plain text or Markdown and a
+  root-cause note from the audit manager. Enter `SKIP` if the cause is unknown.
+- Output is a new local Markdown file labelled as a draft. By default it is
+  saved as `<input-name>_summary.md` next to the source file. Use `--output` to
+  choose a path in an existing directory. Earlier output and source files are
+  protected from replacement.
+- The file carries an HMAC approval receipt in a Markdown comment. The receipt
+  binds the exact reviewed UTF-8 body, including the draft label, to the local
+  account label, time and review run. Keep the file intact if it is evidence of
+  the sign-off.
 
-## How it works, in outline
+## Install and run
 
-- **The audit manager stays in charge.** The agent asks questions to
-  facilitate writing the summary before it drafts anything.
-- **A language model does the drafting.** It proposes options where the audit
-  manager wants suggestions and writes the text once the message is agreed.
-- **Facts come from the report.** Figures and labels that the report already
-  states are taken from it directly rather than generated.
-- **The result is reviewed by a person.** Everything the assistant produces is a
-  draft for the audit manager to check and edit.
+Use Python 3.11 or newer and an interactive terminal on a local filesystem
+that supports hard links. Create a virtual environment and install the pinned
+dependencies:
 
-It can be used from the command line or through a web interface.
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --require-hashes -r requirements.txt
+```
 
-## Model & data residency
+Try the built-in demonstration with the checked-in synthetic report. It
+creates a local example signing secret for the demo in the current shell.
+The provider receives no request.
 
-- **Claude (default):** the audit material and the conversation are sent to
-  Anthropic's API under your own `ANTHROPIC_API_KEY`. A request declined by a
-  safety classifier may be re-run on a fallback model.
-- **OpenAI:** the same data goes to the OpenAI or Azure OpenAI deployment
-  configured locally.
-- **Offline test:** nothing leaves the machine.
-- The web interface sends the uploaded report to the agent service, which
-  calls the configured model the same way.
+```sh
+mkdir -p output
+export FOUR_EYES_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+python scripts/run.py samples/synthetic-audit-report.md --demo --output output/demo_summary.md
+```
 
-## Limitations & human-review gate
+Enter `SKIP` at the first prompt. Read the preview and type the displayed
+`APPROVE <code>` phrase to sign. Then type `PUBLISH` to save the draft or
+`REVOKE` to cancel. You can stop before signing with `REJECT` or Ctrl-C.
+Choose a fresh output name for each run.
 
-The summary is a draft for the audit manager to review and edit before it
-goes to the Executive Board; it is not a final audit communication. See
-`AUDIT-CRITERIA.md` section 5 for the known limits.
+To use Claude, provide your authorised `ANTHROPIC_API_KEY` and an existing
+local `FOUR_EYES_KEY` from your secret store, then run the command without
+`--demo`. Keep both values outside Git and the findings file. The key signs
+the release locally and stays out of the model request.
 
-## Guardrails
+```sh
+python scripts/run.py path/to/findings.txt --output output/audit_summary.md
+```
 
-The agent runs no prohibited command. The only subprocess it starts is a
-LibreOffice conversion, used for legacy `.doc`, `.xls` and `.ppt` input.
+## Model and data residency
 
-## Data
+The CLI sends the findings and the root-cause note to the Anthropic Messages
+API using its SDK and the model configured in `scripts/llm.py`. The endpoint and
+processing region depend on the SDK configuration and your provider agreement.
+Use synthetic data unless your organisation has approved that use and transfer.
+The demo uses fixed synthetic text and runs locally. The CLI sends no email.
 
-No real audit material is included. The sample in `samples/` is invented.
+## Guardrails and security notes
 
-## Authors and rights
+- The terminal displays the review body before the signature and publication
+  decisions. It writes a new file only after those decisions and a source
+  recheck. The model supplies draft text and has no tools or approval access.
+- The review uses a fresh per-run challenge. At publication the CLI checks
+  the signed body, timestamp, run and approval state. A cancelled, malformed
+  or incomplete run produces no new summary.
+- Use a private output directory. The draft is visible to anyone with access
+  to your terminal. The source, signing secret and generated summaries belong
+  outside Git. Review the Markdown as text before sharing or rendering it
+  elsewhere.
+- Report vulnerabilities privately under the [SAAF security policy][security].
 
-- Agent and workflow: Junhan Wen
-- Web interface: Thomas Nguyen
+## Limitations and human review
+
+The audit manager must compare facts, figures, management actions and causal
+claims with the source. The software checks text completion and publication
+approval. Source-grounding and model adherence require human evidence review,
+and live model quality has yet to be evaluated. The local signing key and
+account label establish the review within a trusted CLI environment. They
+cannot prove two distinct human identities or authorise distribution to the
+Executive Board. Approval can be revoked until publication. Later withdrawal
+of a distributed copy is an organisational process.
+
+[Audit criteria](AUDIT-CRITERIA.md) records the local tests and evaluation gaps.
+
+## Tests
+
+```sh
+python -m pip install --require-hashes -r requirements-dev.txt
+python -m pytest -q tests
+```
+
+Tests use a fake provider and synthetic material. To refresh the locks from
+their input files, compile the runtime lock first and then the test lock with
+`uv pip compile --universal --python-version 3.11 --generate-hashes`.
+
+## Authors, rights and contact
+
+- Agent and workflow: Junhan Wen ([@jw7070][junhan]).
+- Original web interface: Thomas Nguyen.
+- Signed human review: Laith Alsarahin (IkigaiAI) and team RAG TAG,
+  SAAF Security Challenge, 10 November 2026 ([PR 4][four-eyes]).
+- Standards documentation contribution: Mathijs Schouten (MSACC) and Claude
+  ([PR 3][standards-pr]).
 
 Built in October 2026. No licence is granted for the contents of this
 repository or its history: all rights remain with the authors. Please contact
 the authors before reusing any part of it.
+
+[plan]: https://github.com/SAAF-Project/SAAF-Project/blob/main/plans/hackathon-4/junhan-wen-executive-summary-writer.md
+[security]: https://github.com/SAAF-Project/.github/blob/main/SECURITY.md
+[junhan]: https://github.com/jw7070
+[four-eyes]: https://github.com/SAAF-Project/Executive-Summary-Writer/pull/4
+[standards-pr]: https://github.com/SAAF-Project/Executive-Summary-Writer/pull/3

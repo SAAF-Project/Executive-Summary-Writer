@@ -20,8 +20,8 @@ RECEIPT_PREFIX = b"\n<!-- saaf-four-eyes-v1 "
 DEMO_DRAFT = (
     "The synthetic audit found that claims data quality checks were performed in only "
     "three of the six months tested. The quarterly claims reserve report contained "
-    "errors in two of the last four quarters. Management plans to resume the monthly "
-    "checks, evidence review and reconcile the reserve report before each submission."
+    "errors in two of the last four quarters. Management plans to resume monthly checks, "
+    "document their review and reconcile claims data before each reserve report is submitted."
 )
 
 
