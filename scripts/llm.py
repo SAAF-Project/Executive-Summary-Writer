@@ -15,7 +15,7 @@ class DraftError(RuntimeError):
     """A complete, reviewable draft was not available."""
 
 
-def write_summary(findings: str, root_cause: str, client: Any = None) -> str:
+def write_summary(findings: str, root_cause: str, client: Any = None, *, historical_advisory: bool = False) -> str:
     """Ask Claude for a complete text draft, without calling a model on errors."""
     try:
         if client is None:
@@ -24,10 +24,15 @@ def write_summary(findings: str, root_cause: str, client: Any = None) -> str:
             {"findings": findings, "manager_root_cause": root_cause or None},
             ensure_ascii=False,
         )
+        system = SYSTEM_PROMPT
+        if historical_advisory:
+            system += (" These inputs are AI-drafted historical audit-planning advisories. State that scope, keep "
+                       "documented dates and uncertainties, and do not infer a current audit conclusion, control "
+                       "condition or management action. Return a draft for audit manager review.")
         message = client.messages.create(
             model=MODEL,
             max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
+            system=system,
             messages=[{"role": "user", "content": SUMMARY_PROMPT.format(evidence=evidence)}],
         )
     except (anthropic.AnthropicError, TypeError, ValueError) as exc:

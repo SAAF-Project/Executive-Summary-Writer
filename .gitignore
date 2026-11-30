@@ -13,6 +13,7 @@ venv/
 # Local staging files
 .saaf-summary-*
 *_summary.md
+*.finding-handoff.json
 
 # Generated summaries and local audit material — never commit real audit evidence
 output/
