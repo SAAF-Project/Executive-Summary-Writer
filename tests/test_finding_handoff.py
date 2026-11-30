@@ -37,7 +37,7 @@ def source(native, tmp_path):
     return path
 
 
-@pytest.mark.parametrize('condition', ['stopped', 'unread', 'warnings', 'zero', 'missing_html', 'missing_notice'])
+@pytest.mark.parametrize('condition', ['stopped', 'unread', 'warnings', 'zero', 'missing_html', 'missing_notice', 'bad_attention'])
 def test_incomplete_native_result_cannot_be_packaged(native, condition):
     report = native['report']
     if condition == 'stopped':
@@ -50,8 +50,10 @@ def test_incomplete_native_result_cannot_be_packaged(native, condition):
         report['bevindingen'].clear()
     elif condition == 'missing_html':
         del native['report_html']
-    else:
+    elif condition == 'missing_notice':
         del report['metadata']['concept']
+    else:
+        report['aandachtspunten'] = [{'onderwerp': 'Missing explanation'}]
     with pytest.raises(ValueError):
         handoff.build_handoff(native)
 
@@ -145,9 +147,15 @@ def test_roles_can_share_file_basename(native):
     assert handoff.build_handoff(native)['source_coverage'] == coverage
 
 
-def test_native_report_cannot_bypass_review_as_text(native, tmp_path, monkeypatch):
+@pytest.mark.parametrize('encoding', ['plain', 'escaped'])
+def test_native_report_cannot_bypass_review_as_text(native, tmp_path, monkeypatch, encoding):
     stored = tmp_path / 'native.txt'
-    stored.write_text(f'data: {json.dumps(native)}\n')
+    text = json.dumps(native)
+    if encoding == 'escaped':
+        text = (text.replace('"upload_id"', r'"\u0075pload_id"').replace('"report"', r'"\u0072eport"')
+                .replace('"bevindingen"', r'"\u0062evindingen"').replace('"bronstatus"', r'"\u0062ronstatus"'))
+        assert json.loads(text) == native
+    stored.write_text(f'data: {text}\n')
     requests = patch_cli(monkeypatch)
     monkeypatch.setattr('builtins.input', lambda _: pytest.fail('Raw capture reached the review prompt.'))
     assert run.main([str(stored)]) == 1 and not requests

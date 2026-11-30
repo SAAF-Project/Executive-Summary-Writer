@@ -47,7 +47,10 @@ def canonical(data):
 
 def require_run_id(run_id):
     try:
-        if not isinstance(run_id, str) or str(UUID(run_id)) != run_id:
+        if not isinstance(run_id, str):
+            raise ValueError
+        parsed = UUID(run_id)
+        if parsed.version != 4 or str(parsed) != run_id:
             raise ValueError
     except ValueError:
         raise ValueError('Invalid Finding-analysis run reference.') from None
@@ -87,11 +90,25 @@ def validated_findings(rows, historical):
 
 
 def reject_disguised_handoff(text):
+    text = text.removeprefix('\ufeff').lstrip()
+    data_lines = [line.lstrip()[5:].lstrip() for line in text.splitlines() if line.lstrip().startswith('data:')]
+    for candidate in [text, *data_lines]:
+        if not candidate.startswith('{'):
+            continue
+        try:
+            data = json.loads(candidate)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(data, dict) and (
+                str(data.get('format', '')).startswith('saaf.finding-analysis.summary-handoff.')
+                or {'source_report_sha256', 'source_coverage'} <= data.keys()
+                or {'upload_id', 'report'} <= data.keys() or {'bevindingen', 'bronstatus'} <= data.keys()):
+            raise ValueError('Finding-analysis structured data requires the validated .json handoff.')
     package = 'saaf.finding-analysis.summary-handoff.' in text or (
         '"source_report_sha256"' in text and '"source_coverage"' in text)
     native = ('"upload_id"' in text and '"report"' in text) or ('"bevindingen"' in text and '"bronstatus"' in text)
     if (package or native) and any(line.lstrip().removeprefix('data:').lstrip().startswith('{')
-                                   for line in text.removeprefix('\ufeff').splitlines()):
+                                   for line in text.splitlines()):
         raise ValueError('Finding-analysis structured data requires the validated .json handoff.')
 
 
@@ -128,6 +145,10 @@ def build_handoff(native):
             or report['meldingen'] != [] or not isinstance(report['samenvatting'], str)
             or not report['samenvatting'].strip() or not isinstance(report['aandachtspunten'], list)):
         raise ValueError('Finding-analysis reported an incomplete draft payload.')
+    if any(not isinstance(item, dict) or item.keys() != {'onderwerp', 'toelichting'}
+           or any(not isinstance(value, str) or not value.strip() for value in item.values())
+           for item in report['aandachtspunten']):
+        raise ValueError('Finding-analysis reported an invalid attention point.')
     coverage = report.get('bronstatus')
     historical = covered_sources(coverage)
     validate_metadata(report['metadata'], len(historical), len(coverage) > len(historical))
