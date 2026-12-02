@@ -56,6 +56,31 @@ the release locally and stays out of the model request.
 python scripts/run.py path/to/findings.txt --output output/audit_summary.md
 ```
 
+### Local Finding-analysis handoff
+
+The structured route accepts the `done` event from the supported Finding-analysis
+draft revision `b6bf0ccd`. An authorised local caller of `POST /analyze` can save
+the JSON value after `data:` from the single terminal SSE event to a private
+file. Keep that native result with the package. An incomplete run, unknown
+coverage or an empty finding list cannot become a structured handoff.
+
+```sh
+python scripts/finding_handoff.py data/native-done.json data/audit.finding-handoff.json
+python scripts/run.py data/audit.finding-handoff.json --output output/audit_summary.md
+```
+
+Review all findings and source coverage and enter the displayed `USE` code before
+requesting a model draft. The existing `APPROVE` and `PUBLISH` steps still apply.
+The signed output includes the exact handoff hash and finding IDs. It is marked
+as historical planning advice, with dates and relevance for the reviewer to
+check. It does not represent a current audit conclusion or Board release.
+
+The package contains only the finding fields, coverage and provenance references.
+It leaves HTML, the producer's narrative summary and attention points out of
+the model input. The source report hash lets a reviewer compare the package to
+the trusted native capture. An unsigned package does not authenticate the
+producer or establish that its historical findings are correct.
+
 ## Model and data residency
 
 The CLI sends the findings and the root-cause note to the Anthropic Messages

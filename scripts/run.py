@@ -12,6 +12,7 @@ from typing import Sequence
 import unicodedata
 
 from four_eyes import Approval, FourEyesError, Gate
+from finding_handoff import load_handoff, reject_disguised_handoff
 from llm import DraftError, write_summary
 from material import load_findings
 
@@ -64,7 +65,8 @@ def has_review_terminal() -> bool:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("findings_file", type=Path, help="UTF-8 findings in a plain-text or Markdown file")
+    parser.add_argument("findings_file", type=Path,
+                        help="UTF-8 plain-text or Markdown findings, or a validated Finding-analysis .json handoff")
     parser.add_argument("--output", type=Path, help="Where to create a new Markdown file")
     parser.add_argument("--demo", action="store_true", help="Use the checked-in synthetic example with no API call")
     args = parser.parse_args(argv)
@@ -73,23 +75,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if not has_review_terminal():
             raise ValueError("Use an interactive terminal for both review input and preview output.")
-        findings = load_findings(args.findings_file)
+        structured = args.findings_file.suffix.lower() == '.json'
+        if structured:
+            findings, source_sha, finding_ids = load_handoff(args.findings_file)
+        else:
+            findings = load_findings(args.findings_file)
+            reject_disguised_handoff(findings)
         if os.path.lexists(out_file):
             raise FileExistsError(f"Choose a new output path. This path already exists: {out_file}")
         if not out_file.parent.is_dir():
             raise FileNotFoundError(f"Output directory does not exist: {out_file.parent}")
         if args.demo:
             sample = Path(__file__).resolve().parents[1] / "samples" / "synthetic-audit-report.md"
-            if findings != load_findings(sample):
+            if structured or findings != load_findings(sample):
                 raise ValueError("Use the checked-in synthetic sample for --demo.")
 
         gate = Gate(getpass.getuser())
+        if structured:
+            print("\nReview the complete source draft and its coverage before sending it to the model.\n", flush=True)
+            print(findings, flush=True)
+            source_confirmation = f"USE {source_sha[:12]}"
+            if input(f"Type {source_confirmation} to use this exact handoff, or REJECT to stop: ").strip() != source_confirmation:
+                raise FourEyesError("Finding handoff declined. No draft was requested.")
         root_cause = input(QUESTION).strip()
         if not root_cause:
             raise ValueError("Enter a root cause or type SKIP.")
         if root_cause.upper() == "SKIP":
             root_cause = ""
-        summary = DEMO_DRAFT if args.demo else write_summary(findings, root_cause)
+        if structured and load_handoff(args.findings_file)[1] != source_sha:
+            raise FourEyesError("The finding handoff changed before drafting. Start a new run.")
+        if structured:
+            summary = write_summary(findings, root_cause, historical_advisory=True)
+            summary += ("\n\nScope: historical audit-planning advice for review. Verify dates and relevance against "
+                        "the original evidence before use.\n\n"
+                        f"Finding source SHA-256: `{source_sha}`\n\n" + "\n".join(f"- {id_}" for id_ in finding_ids))
+        else:
+            summary = DEMO_DRAFT if args.demo else write_summary(findings, root_cause)
         body = review_body(summary, demo=args.demo)
         print("\nReview the full draft against the findings.\n", flush=True)
         print(body.decode("utf-8"), end="", flush=True)
@@ -98,7 +119,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if input("Type PUBLISH to save the signed Markdown or REVOKE to cancel: ").strip() != "PUBLISH":
             gate.revoke()
             raise FourEyesError("Approval revoked. No summary was published.")
-        if load_findings(args.findings_file) != findings:
+        if structured:
+            source_current = load_handoff(args.findings_file)[1] == source_sha
+        else:
+            source_current = load_findings(args.findings_file) == findings
+        if not source_current:
             gate.revoke()
             raise FourEyesError("The findings changed during review. Start a new run.")
         publish(out_file, body, gate, approval)

@@ -30,6 +30,10 @@ retired interview, web and deck workflow are reserved in Git history.
 - [code] CO-1.5 Prompt for the manager's root-cause note before requesting a
   draft. A blank reply stops the run and `SKIP` sends a null root cause.
   Missing, empty and unreadable sources stop before drafting.
+- [code] CO-1.6 A versioned Finding-analysis handoff keeps run-bound finding IDs,
+  sources and coverage from the supported native result. Incomplete, truncated
+  or incompatible packages stop before the review prompt and provider call.
+  Complete historical advice receives separate confirmation before drafting.
 
 ### CO-3 — Grounding
 
@@ -73,6 +77,9 @@ retired interview, web and deck workflow are reserved in Git history.
 - [code] CO-7.5 If findings change before publication, an existing destination
   is found or a staging write fails, no new partial summary appears and
   existing files retain their contents.
+- [code] CO-7.6 The reviewed and signed body names the exact structured input
+  hash, source finding IDs and historical scope. A byte change invalidates the
+  source confirmation or final release. Reference: `tests/test_finding_handoff.py`.
 
 ## Example and never-do criteria
 
