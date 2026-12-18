@@ -136,7 +136,7 @@ their input files, compile the runtime lock first and then the test lock with
 - Standards documentation contribution: Mathijs Schouten (MSACC) and Claude
   ([PR 3][standards-pr]).
 
-Built in October 2026. The [MIT licence](LICENSE) covers Mathijs Schouten’s own contributions. Other authors retain their rights.
+Built in October 2026. SAAF uses the [MIT licence](LICENSE) for its original work. See [coverage and exceptions](NOTICE.md) for the contributions covered here. Other authors retain their rights.
 All other contents and repository history remain reserved to their authors.
 Please contact them before reusing their work.
 
